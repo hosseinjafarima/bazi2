@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>بازی آموزشی داروسازی</title>
+    <!-- بارگذاری Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- بارگذاری فونت Inter و تنظیمات استایل عمومی -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700;900&display=swap');
+        body {
+            font-family: 'Vazirmatn', sans-serif;
+            background: linear-gradient(135deg, #f0f9ff 0%, #cbe8ff 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        /* کلاس برای انیمیشن Fade In */
+        .fade-in {
+            animation: fadeIn 0.8s ease-out forwards;
+            opacity: 0;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .screen {
+            display: none;
+        }
+        /* استایل خاص برای آواتار */
+        #avatar {
+            transition: transform 0.3s ease-in-out, box-shadow 0.3s ease-in-out;
+            cursor: help;
+        }
+        .question-card {
+            min-height: 350px;
+        }
+        .loading-ring {
+            border: 4px solid #f3f3f3; /* Light grey */
+            border-top: 4px solid #10b981; /* Tailwind emerald-500 */
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+
+    <!-- Gemini API Configuration -->
+    <script>
+        window.GEMINI_TTS_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=";
+        window.GEMINI_LLM_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=";
+        window.API_KEY = ""; // Canvas will provide this if empty
+    </script>
+</head>
+
+<body class="flex flex-col items-center justify-center p-4">
+
+    <div id="app-container" class="w-full max-w-2xl bg-white shadow-2xl rounded-xl p-8 transition-all duration-500">
+        
+        <!-- صفحه 1: شروع بازی و خوش آمد گویی -->
+        <div id="start-screen" class="screen fade-in text-center">
+            <h1 class="text-4xl font-extrabold mb-4 text-green-700">بازی آموزشی داروسازی</h1>
+            <p class="text-xl text-gray-600 mb-8">دانش دارویی خود را در فارماکولوژی، فارماکوکینتیک و محاسبات دوز به چالش بکشید.</p>
+            <div class="p-4 bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 rounded-lg mb-8">
+                <p class="font-bold">نکته:</p>
+                <p class="text-sm">هر سوال ۲۰ ثانیه زمان دارد. پاسخ درست به شما ۱ سکه می‌دهد و آواتار شما را بزرگتر می‌کند.</p>
+            </div>
+            <button onclick="game.showScreen('name-entry-screen');" class="px-8 py-3 bg-indigo-600 text-white font-bold text-lg rounded-full shadow-lg hover:bg-indigo-700 transform hover:scale-105 transition duration-300">
+                شروع بازی
+            </button>
+            <p id="display-user-id" class="text-sm text-gray-400 mt-4"></p>
+        </div>
+
+        <!-- صفحه 2: ورود نام بازیکن (با دکمه غیرفعال اولیه) -->
+        <div id="name-entry-screen" class="screen fade-in text-center">
+            <h2 class="text-3xl font-bold mb-6 text-indigo-700">ورود به دنیای داروها</h2>
+            <p class="text-gray-600 mb-4">لطفاً نام خود را برای ثبت در جدول امتیازات وارد کنید:</p>
+            <input type="text" id="player-name-input" placeholder="مثال: سارا احمدی" class="w-full p-3 mb-6 border-2 border-indigo-300 rounded-lg focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition duration-200 text-center" maxlength="20">
+            <!-- دکمه شروع بازی: ابتدا غیرفعال است (disabled) -->
+            <button id="start-quiz-button" onclick="game.startQuiz();" disabled class="px-8 py-3 bg-green-600 text-white font-bold text-lg rounded-full shadow-lg hover:bg-green-700 transform hover:scale-105 transition duration-300 disabled:opacity-50 disabled:cursor-not-allowed">
+                آماده‌ام!
+            </button>
+            <!-- پیام وضعیت اتصال فایربیس -->
+            <p id="connection-status" class="mt-4 text-sm text-gray-500">در حال اتصال به پایگاه داده...</p> 
+        </div>
+        
+        <!-- صفحه 3: بازی اصلی -->
+        <div id="game-screen" class="screen fade-in">
+            <div class="flex justify-between items-center mb-6 border-b pb-4">
+                <div class="flex flex-col items-center">
+                    <p class="text-sm text-gray-500">سکه/امتیاز</p>
+                    <p id="coins-display" class="text-3xl font-extrabold text-yellow-600 flex items-center">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 ml-1" viewBox="0 0 20 20" fill="currentColor"><path d="M10 2a8 8 0 100 16 8 8 0 000-16zM6 9a2 2 0 110-4 2 2 0 010 4zm8 0a2 2 0 110-4 2 2 0 010 4zm-4 7a4 4 0 01-4-4h8a4 4 0 01-4 4z"/></svg>
+                        0
+                    </p>
+                </div>
+                <div class="flex flex-col items-center">
+                    <p class="text-sm text-gray-500">زمان باقی مانده</p>
+                    <p id="timer-display" class="text-4xl font-extrabold text-red-600">20</p>
+                </div>
+                <div class="flex flex-col items-center">
+                    <p class="text-sm text-gray-500">سطح</p>
+                    <p id="difficulty-display" class="text-2xl font-bold text-blue-600">آسان</p>
+                </div>
+            </div>
+            
+            <div class="question-card bg-white p-6 rounded-xl shadow-lg mb-6">
+                <p id="question-number" class="text-sm font-semibold text-indigo-500 mb-2">سوال 1 از 10</p>
+                <h3 id="question-text" class="text-xl font-bold text-gray-800 mb-4 min-h-[50px]">...</h3>
+                
+                <!-- وضعیت TTS -->
+                <div id="tts-status" class="flex items-center justify-center mb-4 text-sm text-gray-500">
+                    <span id="tts-icon" class="loading-ring mr-2 hidden"></span>
+                    <span id="tts-message"></span>
+                </div>
+                
+                <!-- راهنمایی هوش مصنوعی -->
+                <div id="hint-display" class="bg-gray-50 p-3 rounded-lg border border-gray-200 text-sm text-gray-700 mb-4 hidden">
+                    <p class="font-bold text-indigo-600 mb-1">راهنمایی هوش مصنوعی:</p>
+                    <div id="hint-content">در حال تولید راهنمایی...</div>
+                </div>
+
+                <div id="options-container" class="space-y-3">
+                    <!-- گزینه ها اینجا لود می شوند -->
+                </div>
+            </div>
+
+            <div class="flex justify-between items-center mt-6">
+                <!-- دکمه راهنمایی LLM -->
+                <button 
+                    id="hint-button"
+                    onclick="game.generateHint();" 
+                    class="px-4 py-2 bg-purple-600 text-white font-bold rounded-full shadow-md hover:bg-purple-700 transform hover:scale-105 transition duration-300 flex items-center disabled:opacity-50 disabled:cursor-not-allowed text-sm">
+                    درخواست راهنمایی ✨
+                </button>
+
+                <div id="avatar" class="w-16 h-16 bg-pink-500 rounded-full shadow-xl flex items-center justify-center text-3xl transform scale-100" title="آواتار شما - با پاسخ درست بزرگتر می‌شود">
+                    💊
+                </div>
+            </div>
+        </div>
+
+        <!-- صفحه 4: پایان بازی و نتایج -->
+        <div id="result-screen" class="screen fade-in text-center">
+            <h2 id="result-title" class="text-4xl font-extrabold mb-4 text-green-700">پایان بازی!</h2>
+            <div class="bg-indigo-50 p-6 rounded-xl mb-8">
+                <p class="text-xl font-bold text-indigo-800 mb-2">امتیاز نهایی شما:</p>
+                <p id="final-score" class="text-6xl font-black text-indigo-600 mb-4">0</p>
+                <p id="comparison-message" class="text-gray-600">امتیاز قبلی شما: <span id="previous-score-display" class="font-bold">ثبت نشده</span></p>
+            </div>
+
+            <h3 class="text-2xl font-bold mb-4 text-gray-700">جدول امتیازات برتر (لیدربورد)</h3>
+            <div class="bg-white p-4 rounded-lg shadow-inner overflow-x-auto">
+                <table class="min-w-full text-right divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-4 py-2 text-xs font-medium text-gray-500 uppercase tracking-wider">رتبه</th>
+                            <th class="px-4 py-2 text-xs font-medium text-gray-500 uppercase tracking-wider">نام بازیکن</th>
+                            <th class="px-4 py-2 text-xs font-medium text-gray-500 uppercase tracking-wider">سکه</th>
+                            <th class="px-4 py-2 text-xs font-medium text-gray-500 uppercase tracking-wider">امتیاز کل</th>
+                        </tr>
+                    </thead>
+                    <tbody id="leaderboard-body" class="bg-white divide-y divide-gray-200">
+                        <!-- ردیف‌های لیدربورد اینجا لود می‌شوند -->
+                        <tr><td colspan="4" class="text-center py-4 text-gray-500">در حال بارگذاری...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <button onclick="window.location.reload();" class="mt-8 px-8 py-3 bg-red-600 text-white font-bold text-lg rounded-full shadow-lg hover:bg-red-700 transform hover:scale-105 transition duration-300">
+                شروع مجدد
+            </button>
+        </div>
+        
+    </div>
+
+    <!-- اسکریپت اصلی بازی (ادغام شده برای حل خطای Scope) -->
+    <script type="module">
+        // Firebase SDK imports (MUST be inside the module where the functions are used)
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, addDoc, setDoc, onSnapshot, collection, query, limit, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables provided by the environment (MANDATORY)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // Global Firebase instances
+        window.app = null;
+        window.db = null;
+        window.auth = null;
+        window.userId = null;
+        window.isAuthReady = false;
+
+        // Firestore Path for Public Leaderboard Data
+        const LEADERBOARD_PATH = `/artifacts/${appId}/public/data/leaderboard`;
+
+
+        // --- توابع کمکی TTS (تبدیل متن به گفتار) ---
+
+        function base64ToArrayBuffer(base64) {
+            const binary_string = window.atob(base64);
+            const len = binary_string.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binary_string.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        /**
+         * Converts 16-bit signed PCM data into a standard WAV audio blob.
+         * This function fixes the WAV header construction to ensure browser compatibility.
+         */
+        function pcmToWav(pcm16, sampleRate) {
+            const numChannels = 1;
+            const bytesPerSample = 2; // 16-bit
+            const blockAlign = numChannels * bytesPerSample; // 2
+            const byteRate = sampleRate * blockAlign; // sampleRate * 2
+            const dataSize = pcm16.byteLength;
+            const buffer = new ArrayBuffer(44 + dataSize);
+            const view = new DataView(buffer);
+            let offset = 0;
+
+            function writeString(str) {
+                for (let i = 0; i < str.length; i++) {
+                    view.setUint8(offset++, str.charCodeAt(i));
+                }
+            }
+
+            // --- RIFF Chunk (0-11) ---
+            // 0 - 3: Chunk ID ('RIFF')
+            writeString('RIFF'); 
+            // 4 - 7: Chunk Size (36 + Data Size) - Will be updated at the end
+            view.setUint32(offset, 0, true); offset += 4; // Placeholder for total size
+            // 8 - 11: Format ('WAVE')
+            writeString('WAVE');
+
+            // --- FMT Sub-chunk (12-35) ---
+            // 12 - 15: Sub-chunk 1 ID ('fmt ')
+            writeString('fmt ');
+            // 16 - 19: Sub-chunk 1 Size (16 for PCM)
+            view.setUint32(offset, 16, true); offset += 4;
+            // 20 - 21: Audio Format (PCM = 1)
+            view.setUint16(offset, 1, true); offset += 2;
+            // 22 - 23: Num Channels (Mono = 1)
+            view.setUint16(offset, numChannels, true); offset += 2;
+            // 24 - 27: Sample Rate
+            view.setUint32(offset, sampleRate, true); offset += 4;
+            // 28 - 31: Byte Rate
+            view.setUint32(offset, byteRate, true); offset += 4;
+            // 32 - 33: Block Align
+            view.setUint16(offset, blockAlign, true); offset += 2;
+            // 34 - 35: Bits Per Sample (16)
+            view.setUint16(offset, bytesPerSample * 8, true); offset += 2;
+
+            // --- Data Sub-chunk (36-43) ---
+            // 36 - 39: Sub-chunk 2 ID ('data')
+            writeString('data');
+            // 40 - 43: Sub-chunk 2 Size (Data Size)
+            view.setUint32(offset, dataSize, true); offset += 4;
+
+            // --- PCM Data (44 - End) ---
+            // Write PCM data
+            const pcmBytes = new Uint8Array(pcm16.buffer);
+            for (let i = 0; i < dataSize; i++) {
+                view.setUint8(offset++, pcmBytes[i]);
+            }
+
+            // Go back and write RIFF chunk size (Offset 4: Total file size - 8)
+            view.setUint32(4, 36 + dataSize, true); 
+
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        async function speakQuestion(text) {
+            const ttsIcon = document.getElementById('tts-icon');
+            const ttsMessage = document.getElementById('tts-message');
+            ttsIcon.classList.remove('hidden');
+            ttsMessage.textContent = 'در حال آماده‌سازی صوت سؤال...';
+
+            const payload = {
+                contents: [{
+                    parts: [{ text: `خوانا و با لحنی دوستانه بخوان: ${text}` }]
+                }],
+                generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: {
+                        voiceConfig: {
+                            prebuiltVoiceConfig: { voiceName: "Achird" }
+                        }
+                    }
+                },
+                model: "gemini-2.5-flash-preview-tts"
+            };
+
+            const apiUrl = window.GEMINI_TTS_URL + window.API_KEY;
+            let response = null;
+            let result = null;
+            const maxRetries = 3;
+            let delay = 1000;
+
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    // Check for rate limiting
+                    if (response.status === 429 && i < maxRetries - 1) {
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        delay *= 2;
+                        continue;
+                    }
+                    
+                    // Check for other errors (like 401/403)
+                    if (!response.ok) {
+                        // Log the error status clearly
+                        throw new Error(`HTTP error! status: ${response.status} - Check API Key or permissions.`);
+                    }
+
+                    result = await response.json();
+                    break;
+
+                } catch (error) {
+                    console.error("Error fetching TTS audio:", error);
+                    ttsMessage.textContent = 'خطا در بارگذاری صوت.';
+                    ttsIcon.classList.add('hidden');
+                    return;
+                }
+            }
+
+            if (!result) {
+                ttsMessage.textContent = 'خطا در دریافت پاسخ TTS.';
+                ttsIcon.classList.add('hidden');
+                return;
+            }
+
+            const part = result?.candidates?.[0]?.content?.parts?.[0];
+            const audioData = part?.inlineData?.data;
+            const mimeType = part?.inlineData?.mimeType;
+
+            // Ensure we have L16 data and can extract the sample rate
+            if (audioData && mimeType && mimeType.startsWith("audio/L16")) {
+                const sampleRateMatch = mimeType.match(/rate=(\d+)/);
+                const sampleRate = sampleRateMatch ? parseInt(sampleRateMatch[1], 10) : 24000;
+                
+                const pcmData = base64ToArrayBuffer(audioData);
+                const pcm16 = new Int16Array(pcmData);
+                
+                // Convert PCM to WAV Blob using the fixed function
+                const wavBlob = pcmToWav(pcm16, sampleRate);
+                const audioUrl = URL.createObjectURL(wavBlob);
+                
+                const audio = new Audio(audioUrl);
+                
+                // Handle potential playback errors
+                audio.onerror = (e) => {
+                     console.error("Audio playback error:", e);
+                     ttsMessage.textContent = 'خطا در پخش صوت (فرمت پشتیبانی نشد).';
+                     ttsIcon.classList.add('hidden');
+                     URL.revokeObjectURL(audioUrl);
+                };
+
+                audio.play().catch(e => {
+                    console.error("Error attempting to play audio:", e);
+                    ttsMessage.textContent = 'خطا در پخش خودکار صوت.';
+                    ttsIcon.classList.add('hidden');
+                });
+                
+                ttsMessage.textContent = 'صوت در حال پخش...';
+                audio.onended = () => {
+                    ttsMessage.textContent = 'سؤال آماده است.';
+                    ttsIcon.classList.add('hidden');
+                    URL.revokeObjectURL(audioUrl);
+                };
+
+            } else {
+                console.error("TTS response failed audio validation. MimeType:", mimeType);
+                ttsMessage.textContent = 'فایل صوتی یافت نشد یا فرمت پشتیبانی نمی‌شود.';
+                ttsIcon.classList.add('hidden');
+            }
+        }
+
+        // --- منطق اصلی بازی داروسازی ---
+
+        const questions = [
+            // 4 سوال آسان
+            { level: 'easy', text: 'کدام یک از تعاریف زیر، بهترین توصیف برای "نیمه عمر" (Half-life) یک دارو است؟', options: ['زمانی که طول می‌کشد تا دارو به حداکثر غلظت پلاسمایی برسد.', 'زمانی که طول می‌کشد تا نیمی از دارو از بدن حذف شود.', 'مقدار دارویی که برای رسیدن به اثر درمانی مورد نیاز است.', 'مدت زمانی که اثر درمانی دارو باقی می‌ماند.'], answer: 1, topic: 'Pharmacokinetics' },
+            { level: 'easy', text: 'فارماکولوژی مطالعه چه چیزی است؟', options: ['ساختار و ترکیب مواد شیمیایی.', 'اثرات داروها بر موجودات زنده و نحوه عملکرد آن‌ها.', 'مطالعه بیماری‌ها و درمان آنها.', 'تولید و ترکیب داروها در آزمایشگاه.'], answer: 2, topic: 'Pharmacology' },
+            { level: 'easy', text: 'کدام مسیر تجویز دارو به عنوان جذب کامل (۱۰۰٪ فراهمی زیستی) در نظر گرفته می‌شود؟', options: ['خوراکی (Oral)', 'زیر زبانی (Sublingual)', 'داخل وریدی (Intravenous)', 'عضلانی (Intramuscular)'], answer: 3, topic: 'Pharmacokinetics' },
+            { level: 'easy', text: 'چه اصطلاحی برای واکنش‌های ناخواسته و مضر به داروهایی که در دوزهای معمولی تجویز می‌شوند، به کار می‌رود؟', options: ['تداخل دارویی (Drug Interaction)', 'وابستگی دارویی (Drug Dependence)', 'عوارض جانبی (Adverse Drug Reaction - ADR)', 'تحمل دارویی (Drug Tolerance)'], answer: 3, topic: 'Pharmacology' },
+
+            // 3 سوال متوسط
+            { level: 'medium', text: 'اگر یک دارو با دوز ۵۰۰ میلی‌گرم و یک فراهمی زیستی (Bioavailability) ۸۰٪ به صورت خوراکی تجویز شود، چه مقدار دارو در نهایت وارد جریان خون می‌شود؟', options: ['۴۰۰ میلی‌گرم', '۵۰۰ میلی‌گرم', '۱۰۰ میلی‌گرم', '۶۲۵ میلی‌گرم'], answer: 1, topic: 'Dose Calculation' },
+            { level: 'medium', text: 'کدام فرآیند فارماکوکینتیک به تبدیل شیمیایی دارو در بدن (معمولاً در کبد) اشاره دارد؟', options: ['جذب (Absorption)', 'توزیع (Distribution)', 'متابولیسم (Metabolism)', 'دفع (Excretion)'], answer: 3, topic: 'Pharmacokinetics' },
+            { level: 'medium', text: 'چگونه یک مهارکننده رقابتی می‌تواند بر عملکرد یک آنزیم تأثیر بگذارد؟', options: ['میزان Vmax آنزیم را کاهش می‌دهد.', 'میل ترکیبی (Km) آنزیم را افزایش می‌دهد.', 'میل ترکیبی (Km) آنزیم را کاهش می‌دهد.', 'میزان Vmax آنزیم را افزایش می‌دهد.'], answer: 2, topic: 'Pharmacology' },
+
+            // 3 سوال سخت
+            { level: 'hard', text: 'افزایش جذب همزمان داروی وارفارین (Warfarin) با مواد غذایی حاوی ویتامین K، مثالی از چه نوع تداخل دارویی است؟', options: ['تداخل فارماکودینامیک هم‌افزایی.', 'تداخل فارماکوکینتیک در جذب.', 'تداخل فارماکودینامیک آنتاگونیستی.', 'افزایش متابولیسم.'], answer: 3, topic: 'Drug Interactions' },
+            { level: 'hard', text: 'محاسبه دوز برای یک بیمار ۳۰ کیلوگرمی که نیاز به دارویی با دوز ۲۰ میلی‌گرم بر کیلوگرم در روز دارد. اگر دارو به صورت دو بار در روز (هر ۱۲ ساعت) تجویز شود، دوز هر نوبت چقدر است؟', options: ['۶۰۰ میلی‌گرم', '۴۰۰ میلی‌گرم', '۳۰۰ میلی‌گرم', '۲۰۰ میلی‌گرم'], answer: 3, topic: 'Dose Calculation' },
+            { level: 'hard', text: 'در صورتی که دارویی از سینتیک درجه صفر پیروی کند، میزان حذف آن از بدن به چه چیزی بستگی دارد؟', options: ['به غلظت دارو در پلاسما.', 'به فراهمی زیستی دارو.', 'به میزان ثابت حذف دارو.', 'به دوز اولیه دارو.'], answer: 3, topic: 'Pharmacokinetics' }
+        ].map((q, index) => ({ ...q, id: index + 1 }));
+
+        window.game = {
+            // حالت‌های بازی
+            playerName: '',
+            currentQuestionIndex: 0,
+            coins: 0,
+            score: 0,
+            difficultyLevel: 'easy',
+            correctAnswersInRow: 0,
+            timer: 0,
+            intervalId: null,
+            avatarScale: 1.0,
+            previousScore: 0,
+            hintUsed: false,
+
+            // --- توابع UI و ناوبری ---
+
+            showScreen: function(id) {
+                document.querySelectorAll('.screen').forEach(screen => {
+                    screen.classList.remove('fade-in');
+                    screen.style.display = 'none';
+                });
+                const nextScreen = document.getElementById(id);
+                if (nextScreen) {
+                    nextScreen.style.display = 'block';
+                    // اعمال انیمیشن پس از نمایش
+                    setTimeout(() => nextScreen.classList.add('fade-in'), 50);
+                }
+            },
+
+            updateUI: function() {
+                document.getElementById('coins-display').textContent = this.coins;
+                document.getElementById('timer-display').textContent = this.timer;
+                document.getElementById('difficulty-display').textContent = (this.difficultyLevel === 'easy' ? 'آسان' : this.difficultyLevel === 'medium' ? 'متوسط' : 'سخت');
+                document.getElementById('avatar').style.transform = `scale(${this.avatarScale})`;
+                document.getElementById('avatar').style.boxShadow = `0 0 20px rgba(255, 105, 180, ${this.avatarScale - 1})`;
+                document.getElementById('question-number').textContent = `سوال ${this.currentQuestionIndex + 1} از ${questions.length}`;
+            },
+
+            // --- منطق بازی ---
+
+            startQuiz: function() {
+                this.playerName = document.getElementById('player-name-input').value.trim() || 'بازیکن ناشناس';
+                
+                // این بررسی دیگر مانع شروع بازی نخواهد بود، زیرا دکمه قبل از این فعال شده است
+                if (!window.isAuthReady) {
+                    // در صورت بروز خطای غیرمنتظره، پیام وضعیت نمایش داده می‌شود
+                    document.getElementById('connection-status').textContent = 'خطا: دکمه باید فعال می‌بود. لطفاً صفحه را رفرش کنید.';
+                    return;
+                }
+                
+                this.coins = 0;
+                this.score = 0;
+                this.currentQuestionIndex = 0;
+                this.difficultyLevel = 'easy';
+                this.avatarScale = 1.0;
+                this.correctAnswersInRow = 0;
+                this.hintUsed = false;
+                
+                this.showScreen('game-screen');
+                this.loadQuestion();
+            },
+
+            getAvailableQuestions: function() {
+                return questions.filter(q => 
+                    q.level === this.difficultyLevel && 
+                    q.id > (questions[this.currentQuestionIndex - 1]?.id || 0)
+                ).slice(0, 1);
+            },
+
+            loadQuestion: function() {
+                if (this.currentQuestionIndex >= questions.length) {
+                    this.endGame();
+                    return;
+                }
+
+                let availableQ = this.getAvailableQuestions();
+                if (availableQ.length === 0) {
+                    const nextQ = questions[this.currentQuestionIndex];
+                    if (!nextQ) {
+                        this.endGame();
+                        return;
+                    }
+                    availableQ = [nextQ];
+                } else {
+                    const nextIndex = questions.findIndex(q => q.id === availableQ[0].id);
+                    this.currentQuestionIndex = nextIndex;
+                }
+
+
+                const currentQ = questions[this.currentQuestionIndex];
+
+                document.getElementById('question-text').textContent = currentQ.text;
+                document.getElementById('question-number').textContent = `سوال ${this.currentQuestionIndex + 1} از ${questions.length}`;
+                
+                const optionsContainer = document.getElementById('options-container');
+                optionsContainer.innerHTML = '';
+                
+                currentQ.options.forEach((option, index) => {
+                    const button = document.createElement('button');
+                    button.textContent = `${index + 1}. ${option}`;
+                    button.className = 'w-full text-right p-3 bg-white border border-indigo-300 rounded-lg shadow-sm hover:bg-indigo-100 transition duration-200 text-gray-700 font-medium disabled:opacity-50';
+                    button.onclick = () => this.checkAnswer(index + 1);
+                    optionsContainer.appendChild(button);
+                });
+
+                // ریست کردن و آماده‌سازی UI راهنمایی
+                document.getElementById('hint-display').classList.add('hidden');
+                document.getElementById('hint-content').textContent = 'در حال تولید راهنمایی...';
+                document.getElementById('hint-button').disabled = false;
+                this.hintUsed = false;
+
+
+                // شروع مجدد تایمر
+                this.timer = 20;
+                this.updateUI();
+                this.startTimer();
+                
+                // خواندن سوال با TTS
+                speakQuestion(currentQ.text);
+            },
+
+            startTimer: function() {
+                if (this.intervalId) clearInterval(this.intervalId);
+
+                this.intervalId = setInterval(() => {
+                    this.timer--;
+                    this.updateUI();
+                    if (this.timer <= 0) {
+                        clearInterval(this.intervalId);
+                        this.checkAnswer(-1); // پاسخ ندادن
+                    }
+                }, 1000);
+            },
+
+            checkAnswer: function(selectedIndex) {
+                if (this.intervalId) clearInterval(this.intervalId);
+
+                const currentQ = questions[this.currentQuestionIndex];
+                const isCorrect = selectedIndex === currentQ.answer;
+                const optionsContainer = document.getElementById('options-container');
+
+                // غیر فعال کردن دکمه ها
+                optionsContainer.querySelectorAll('button').forEach((btn, index) => {
+                    btn.disabled = true;
+                    btn.classList.remove('hover:bg-indigo-100');
+                    if (index + 1 === currentQ.answer) {
+                        btn.classList.add('bg-green-200', 'border-green-500', 'shadow-md');
+                    } else if (index + 1 === selectedIndex) {
+                        btn.classList.add('bg-red-200', 'border-red-500', 'shadow-md');
+                    }
+                });
+
+                // غیر فعال کردن دکمه راهنمایی
+                document.getElementById('hint-button').disabled = true;
+
+                const scorePerQuestion = 1000;
+                
+                if (isCorrect) {
+                    this.coins++;
+                    this.score += scorePerQuestion + (this.timer * 50); // امتیازدهی با پاداش زمانی
+                    this.correctAnswersInRow++;
+                    this.avatarScale = Math.min(1.5, this.avatarScale + 0.1);
+                    
+                    if (this.correctAnswersInRow >= 2) {
+                        if (this.difficultyLevel === 'easy') this.difficultyLevel = 'medium';
+                        else if (this.difficultyLevel === 'medium') this.difficultyLevel = 'hard';
+                        this.correctAnswersInRow = 0;
+                    }
+                } else {
+                    this.score = Math.max(0, this.score - (scorePerQuestion / 2));
+                    this.correctAnswersInRow = 0;
+                    this.avatarScale = Math.max(0.7, this.avatarScale - 0.1);
+                    
+                    if (this.difficultyLevel === 'hard') this.difficultyLevel = 'medium';
+                    else if (this.difficultyLevel === 'medium') this.difficultyLevel = 'easy';
+                }
+
+                this.updateUI();
+
+                // رفتن به سوال بعدی بعد از 1.5 ثانیه
+                this.currentQuestionIndex++;
+                setTimeout(() => this.loadQuestion(), 1500);
+            },
+            
+            // --- ویژگی جدید LLM: تولید راهنمایی ---
+            generateHint: async function() {
+                if (this.hintUsed) return; // فقط یک بار در هر سوال
+
+                const hintButton = document.getElementById('hint-button');
+                const hintDisplay = document.getElementById('hint-display');
+                const hintContent = document.getElementById('hint-content');
+
+                // اعمال جریمه و به‌روزرسانی وضعیت
+                this.timer = Math.max(1, this.timer - 5); // 5 ثانیه جریمه، حداقل 1 ثانیه باقی بماند
+                this.hintUsed = true;
+                this.updateUI();
+                hintButton.disabled = true;
+                hintContent.textContent = 'در حال تولید راهنمایی... (۵ ثانیه از زمان کم شد)';
+                hintDisplay.classList.remove('hidden');
+
+                const currentQ = questions[this.currentQuestionIndex];
+                const optionsList = currentQ.options.map((opt, i) => `${i + 1}. ${opt}`).join('\n');
+
+                const systemPrompt = `شما یک معلم داروسازی هستید. وظیفه شما تولید یک راهنمایی مختصر (حداکثر دو جمله) برای کمک به دانشجو در پاسخ به سؤال است. راهنمایی شما باید بر مفهوم اساسی (مثل فارماکوکینتیک یا محاسبات دوز) تمرکز کند و به هیچ وجه نباید پاسخ درست را فاش کند یا گزینه‌ها را حذف کند. زبان فارسی رسمی باشد.`;
+                
+                const userQuery = `سؤال: ${currentQ.text}\nگزینه‌ها:\n${optionsList}\nسطح دشواری سؤال: ${currentQ.level}`;
+
+                const payload = {
+                    contents: [{ parts: [{ text: userQuery }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                };
+
+                const apiUrl = window.GEMINI_LLM_URL + window.API_KEY;
+                let response = null;
+                let result = null;
+                const maxRetries = 3;
+                let delay = 1000;
+
+                for (let i = 0; i < maxRetries; i++) {
+                    try {
+                        response = await fetch(apiUrl, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+
+                        if (response.status === 429 && i < maxRetries - 1) {
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            delay *= 2;
+                            continue;
+                        }
+                        
+                        if (!response.ok) {
+                             throw new Error(`HTTP error! status: ${response.status} - Check API Key or permissions.`);
+                        }
+
+                        result = await response.json();
+                        break;
+                    } catch (error) {
+                        console.error("Error fetching LLM hint:", error);
+                        hintContent.textContent = 'متأسفانه، در حال حاضر امکان تولید راهنمایی وجود ندارد. (خطای LLM)';
+                        hintButton.disabled = true;
+                        return;
+                    }
+                }
+                
+                const generatedText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (generatedText) {
+                    hintContent.textContent = generatedText;
+                } else {
+                    hintContent.textContent = 'راهنمایی‌ای دریافت نشد. لطفاً خودتان تلاش کنید.';
+                }
+                // دکمه همچنان غیرفعال می‌ماند چون فقط یک بار اجازه استفاده وجود دارد
+            },
+
+
+            endGame: async function() {
+                this.showScreen('result-screen');
+                document.getElementById('final-score').textContent = this.score;
+
+                // ذخیره امتیاز و بارگذاری لیدربورد
+                await this.saveScore();
+                this.loadLeaderboard();
+                
+                // پیام مقایسه با امتیاز قبلی
+                const comparisonEl = document.getElementById('comparison-message');
+                const resultTitleEl = document.getElementById('result-title');
+                document.getElementById('previous-score-display').textContent = this.previousScore || 0;
+                
+                if (this.score > this.previousScore) {
+                    comparisonEl.textContent = `تبریک! شما رکورد قبلی خود (${this.previousScore} امتیاز) را شکست دادید!`;
+                    comparisonEl.classList.add('text-green-600');
+                    resultTitleEl.textContent = 'شما یک نابغه دارویی هستید!';
+                } else if (this.previousScore > 0) {
+                    comparisonEl.textContent = `امتیاز قبلی شما (${this.previousScore} امتیاز) کمی بالاتر بود. دوباره تلاش کنید!`;
+                    comparisonEl.classList.remove('text-green-600');
+                    resultTitleEl.textContent = 'پایان بازی! اما جا برای پیشرفت هست.';
+                } else {
+                     comparisonEl.textContent = `این اولین امتیاز ثبت شده شماست. عالیه!`;
+                }
+
+                // به‌روزرسانی امتیاز قبلی برای دوره‌های بعدی
+                this.previousScore = this.score; 
+            },
+
+            // --- منطق Firebase Firestore ---
+
+            loadPreviousScore: async function() {
+                if (!window.isAuthReady || !window.db || !window.userId) return;
+
+                try {
+                    const userDocRef = doc(window.db, `/artifacts/${appId}/users/${window.userId}/settings/score`);
+                    const docSnap = await getDoc(userDocRef);
+
+                    if (docSnap.exists()) {
+                        this.previousScore = docSnap.data().bestScore || 0;
+                        console.log("Previous best score loaded:", this.previousScore);
+                    }
+                } catch (e) {
+                    console.error("Error loading previous score:", e);
+                }
+            },
+
+            saveScore: async function() {
+                if (!window.isAuthReady || !window.db || !window.userId) return;
+
+                const scoreData = {
+                    userId: window.userId,
+                    name: this.playerName,
+                    coins: this.coins,
+                    score: this.score,
+                    date: serverTimestamp()
+                };
+
+                try {
+                    // 1. ذخیره در مسیر عمومی (لیدربورد)
+                    await addDoc(collection(window.db, LEADERBOARD_PATH), scoreData);
+                    console.log("Score saved to public leaderboard.");
+
+                    // 2. ذخیره بهترین امتیاز در مسیر خصوصی کاربر
+                    const userDocRef = doc(window.db, `/artifacts/${appId}/users/${window.userId}/settings/score`);
+                    const docSnap = await getDoc(userDocRef);
+                    
+                    const currentBest = docSnap.exists() ? docSnap.data().bestScore : 0;
+                    
+                    if (this.score > currentBest) {
+                        await setDoc(userDocRef, { bestScore: this.score }, { merge: true });
+                        console.log("New best score saved privately.");
+                    }
+
+                } catch (e) {
+                    console.error("Error saving score to Firestore:", e);
+                }
+            },
+
+            loadLeaderboard: function() {
+                if (!window.isAuthReady || !window.db) {
+                    setTimeout(() => this.loadLeaderboard(), 1000);
+                    return;
+                }
+
+                const leaderboardRef = collection(window.db, LEADERBOARD_PATH);
+                // NOTE: Using orderBy with 'desc' on 'score' for leaderboard
+                const q = query(leaderboardRef, orderBy('score', 'desc'), limit(5));
+
+                onSnapshot(q, (snapshot) => {
+                    const leaderboardBody = document.getElementById('leaderboard-body');
+                    leaderboardBody.innerHTML = '';
+                    
+                    if (snapshot.empty) {
+                        leaderboardBody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-gray-500">لیدربورد خالی است. اولین نفر باشید!</td></tr>';
+                        return;
+                    }
+
+                    let rank = 1;
+                    snapshot.forEach((doc) => {
+                        const data = doc.data();
+                        const row = leaderboardBody.insertRow();
+                        row.className = 'text-gray-700';
+                        if (data.userId === window.userId) {
+                            row.classList.add('bg-yellow-100', 'font-bold');
+                        }
+
+                        row.insertCell(0).textContent = rank++;
+                        row.insertCell(1).textContent = data.name;
+                        row.insertCell(2).textContent = data.coins;
+                        row.insertCell(3).textContent = data.score;
+                    });
+                }, (error) => {
+                    console.error("Error listening to leaderboard:", error);
+                    document.getElementById('leaderboard-body').innerHTML = '<tr><td colspan="4" class="text-center py-4 text-red-500">خطا در بارگذاری لیدربورد.</td></tr>';
+                });
+            }
+        };
+
+        async function initializeFirebase() {
+            try {
+                if (Object.keys(firebaseConfig).length === 0) {
+                    console.error("Firebase config is empty. Firestore will not function.");
+                    document.getElementById('connection-status').textContent = 'خطا: پیکربندی پایگاه داده موجود نیست. امتیازات ذخیره نخواهند شد.';
+                    // اگر پیکربندی نیست، دکمه را فعال کن تا کاربر حداقل بتواند بازی کند (بدون ذخیره امتیاز)
+                    document.getElementById('start-quiz-button').disabled = false;
+                    return;
+                }
+                
+                setLogLevel('Debug');
+                window.app = initializeApp(firebaseConfig);
+                window.db = getFirestore(window.app);
+                window.auth = getAuth(window.app);
+                
+                // نمایش پیام اولیه
+                document.getElementById('connection-status').textContent = 'در حال اتصال به پایگاه داده...';
+
+                // 1. Sign In
+                if (initialAuthToken) {
+                    await signInWithCustomToken(window.auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(window.auth);
+                }
+
+                // 2. Auth State Listener
+                onAuthStateChanged(window.auth, (user) => {
+                    if (user) {
+                        window.userId = user.uid;
+                        document.getElementById('display-user-id').textContent = `شناسه شما: ${window.userId.substring(0, 8)}...`;
+                    } else {
+                        window.userId = crypto.randomUUID();
+                    }
+                    window.isAuthReady = true;
+                    
+                    // NEW: فعال سازی دکمه شروع بازی و پاک کردن پیام وضعیت
+                    document.getElementById('start-quiz-button').disabled = false;
+                    document.getElementById('connection-status').textContent = 'اتصال برقرار شد. می‌توانید بازی را شروع کنید.'; 
+
+                    console.log("Firebase Auth Ready. User ID:", window.userId);
+
+                    // Once ready, load previous score and start listening for leaderboard changes
+                    if (window.isAuthReady) {
+                        window.game.loadPreviousScore();
+                        window.game.loadLeaderboard();
+                    }
+                });
+
+            } catch (error) {
+                console.error("Error initializing Firebase or signing in:", error);
+                 document.getElementById('connection-status').textContent = 'خطا در اتصال: فایربیس نتوانست متصل شود. (F101)';
+                 document.getElementById('start-quiz-button').disabled = false; // فعال کردن دکمه در صورت خطا نیز
+            }
+        }
+
+        window.onload = function() {
+            initializeFirebase();
+            window.game.showScreen('start-screen'); // نمایش صفحه شروع در ابتدا
+        };
+    </script>
+</body>
+</html>
